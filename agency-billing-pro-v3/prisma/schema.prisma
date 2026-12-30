@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  ACCOUNTANT
+  STAFF
+  VIEWER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum TaxMode {
+  INTRA_STATE
+  INTER_STATE
+  NO_TAX
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  UPI
+  NEFT
+  RTGS
+  IMPS
+  CASH
+  CHEQUE
+  RAZORPAY
+  STRIPE
+  OTHER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(STAFF)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  createdInvoices Invoice[] @relation("InvoiceCreator")
+  auditLogs    AuditLog[]
+}
+
+model Organisation {
+  id String @id @default(cuid())
+  name String @default("KaliNova AI")
+  email String?
+  phone String?
+  address String?
+  state String? @default("West Bengal")
+  country String @default("India")
+  gstin String?
+  pan String?
+  logoUrl String?
+  invoicePrefix String @default("KAI")
+  defaultCurrency String @default("INR")
+  bankName String?
+  accountName String?
+  accountNumber String?
+  ifsc String?
+  upiId String?
+  terms String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  clients Client[]
+  services Service[]
+  invoices Invoice[]
+  payments Payment[]
+  expenses Expense[]
+  quotations Quotation[]
+  retainers RecurringRetainer[]
+  sequences InvoiceSequence[]
+}
+model Client {
+  id String @id @default(cuid())
+  organisationId String
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  companyName String
+  contactName String?
+  email String?
+  phone String?
+  website String?
+  address String?
+  city String?
+  state String?
+  postalCode String?
+  country String @default("India")
+  gstin String?
+  pan String?
+  currency String @default("INR")
+  paymentTermsDays Int @default(7)
+  notes String?
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  invoices Invoice[]
+  payments Payment[]
+  quotations Quotation[]
+  expenses Expense[]
+  retainers RecurringRetainer[]
+  portalOtps ClientPortalOtp[]
+  portalSessions ClientPortalSession[]
+  @@index([organisationId, companyName])
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  organisationId String
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  name        String
+  category    String?
+  description String?
+  sacCode     String?
+  unit        String   @default("service")
+  rate        Decimal  @db.Decimal(18,2)
+  taxRate     Decimal  @default(18) @db.Decimal(6,3)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  invoiceItems InvoiceItem[]
+  quotationItems QuotationItem[]
+  @@unique([organisationId, name])
+}
+
+model InvoiceSequence {
+  id             String @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  financialYear  String
+  prefix         String
+  nextNumber     Int @default(1)
+  @@unique([organisationId, financialYear, prefix])
+}
+
+model Invoice {
+  id             String @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  clientId       String
+  client         Client @relation(fields: [clientId], references: [id])
+  createdById    String?
+  createdBy      User? @relation("InvoiceCreator", fields: [createdById], references: [id])
+  invoiceNumber  String
+  issueDate      DateTime
+  dueDate        DateTime
+  currency       String @default("INR")
+  taxMode        TaxMode @default(INTRA_STATE)
+  placeOfSupply  String?
+  subtotal       Decimal @db.Decimal(18,2)
+  discount       Decimal @default(0) @db.Decimal(18,2)
+  taxTotal       Decimal @default(0) @db.Decimal(18,2)
+  total          Decimal @db.Decimal(18,2)
+  notes          String?
+  status         InvoiceStatus @default(DRAFT)
+  clientSnapshot Json
+  sellerSnapshot Json
+  issuedAt       DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  items          InvoiceItem[]
+  payments       PaymentAllocation[]
+  creditNotes    CreditNote[]
+  @@unique([organisationId, invoiceNumber])
+  @@index([organisationId, issueDate])
+  @@index([organisationId, status])
+}
+
+model InvoiceItem {
+  id          String @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  serviceId   String?
+  service     Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  description String
+  sacCode     String?
+  quantity    Decimal @db.Decimal(12,3)
+  unit        String @default("service")
+  rate        Decimal @db.Decimal(18,2)
+  discountPct Decimal @default(0) @db.Decimal(6,3)
+  taxableValue Decimal @db.Decimal(18,2)
+  taxRate     Decimal @default(0) @db.Decimal(6,3)
+  taxAmount   Decimal @default(0) @db.Decimal(18,2)
+  lineTotal   Decimal @db.Decimal(18,2)
+}
+
+model Payment {
+  id             String @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  clientId       String
+  client         Client @relation(fields: [clientId], references: [id])
+  paymentDate    DateTime
+  amount         Decimal @db.Decimal(18,2)
+  currency       String @default("INR")
+  method         PaymentMethod
+  reference      String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  allocations    PaymentAllocation[]
+  @@index([organisationId, paymentDate])
+}
+
+model PaymentAllocation {
+  id        String @id @default(cuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+  amount    Decimal @db.Decimal(18,2)
+  @@unique([paymentId, invoiceId])
+}
+
+model Expense {
+  id             String @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  clientId       String?
+  client         Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  date           DateTime
+  category       String
+  vendor         String?
+  description    String?
+  amount         Decimal @db.Decimal(18,2)
+  taxAmount      Decimal @default(0) @db.Decimal(18,2)
+  currency       String @default("INR")
+  receiptUrl     String?
+  createdAt      DateTime @default(now())
+  @@index([organisationId, date])
+}
+
+model Quotation {
+  id             String @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  clientId       String
+  client         Client @relation(fields: [clientId], references: [id])
+  quotationNumber String
+  issueDate      DateTime
+  expiryDate     DateTime
+  currency       String @default("INR")
+  subtotal       Decimal @db.Decimal(18,2)
+  taxTotal       Decimal @default(0) @db.Decimal(18,2)
+  total          Decimal @db.Decimal(18,2)
+  status         String @default("DRAFT")
+  notes          String?
+  createdAt      DateTime @default(now())
+  items          QuotationItem[]
+  @@unique([organisationId, quotationNumber])
+}
+
+model QuotationItem {
+  id          String @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  serviceId   String?
+  service     Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  description String
+  quantity    Decimal @db.Decimal(12,3)
+  rate        Decimal @db.Decimal(18,2)
+  taxRate     Decimal @default(0) @db.Decimal(6,3)
+  lineTotal   Decimal @db.Decimal(18,2)
+}
+
+model CreditNote {
+  id             String @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice @relation(fields: [invoiceId], references: [id])
+  creditNoteNumber String
+  issueDate      DateTime
+  reason         String
+  amount         Decimal @db.Decimal(18,2)
+  createdAt      DateTime @default(now())
+}
+
+model AuditLog {
+  id         String @id @default(cuid())
+  userId     String?
+  user       User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  @@index([createdAt])
+}
+
+
+enum RetainerStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+enum ReminderChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+model RecurringRetainer {
+  id String @id @default(cuid())
+  organisationId String
+  organisation Organisation @relation(fields:[organisationId],references:[id])
+  clientId String
+  client Client @relation(fields:[clientId],references:[id])
+  name String
+  amount Decimal @db.Decimal(18,2)
+  currency String @default("INR")
+  frequency String @default("MONTHLY")
+  nextInvoiceDate DateTime
+  startDate DateTime
+  endDate DateTime?
+  active Boolean @default(true)
+  status RetainerStatus @default(ACTIVE)
+  notes String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([organisationId,active,nextInvoiceDate])
+}
+model ReminderTemplate {
+  id String @id @default(cuid())
+  organisationId String
+  title String
+  subject String?
+  body String
+  daysOffset Int
+  channel ReminderChannel @default(IN_APP)
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+model ClientPortalOtp {
+  id String @id @default(cuid())
+  clientId String
+  client Client @relation(fields:[clientId],references:[id],onDelete:Cascade)
+  email String
+  codeHash String
+  expiresAt DateTime
+  attempts Int @default(0)
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([clientId,email,expiresAt])
+}
+model ClientPortalSession {
+  id String @id @default(cuid())
+  clientId String
+  client Client @relation(fields:[clientId],references:[id],onDelete:Cascade)
+  tokenHash String @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([clientId,expiresAt])
+}

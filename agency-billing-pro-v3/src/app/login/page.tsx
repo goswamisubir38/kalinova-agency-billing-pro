@@ -1,0 +1,5 @@
+import { login } from "@/app/actions/auth";
+export default async function Login({searchParams}:{searchParams:Promise<{error?:string}>}) {
+ const q=await searchParams;
+ return <main className="auth"><section className="authcard"><div className="brand" style={{padding:0}}><div className="brandmark">K</div><div><strong>AGENCY BILLING PRO</strong><small>POWERED BY KALINOVA AI</small></div></div><h1>Welcome back</h1><p className="muted">Sign in to your agency workspace.</p>{q.error&&<p className="notice">Email or password is incorrect.</p>}<form action={login} className="stack" style={{marginTop:22}}><div><label>Email address</label><input className="field" type="email" name="email" required autoComplete="username"/></div><div><label>Password</label><input className="field" type="password" name="password" required autoComplete="current-password"/></div><button className="btn primary" style={{width:"100%"}}>Sign in</button></form><p className="muted" style={{fontSize:11,marginTop:20}}>Access is restricted to invited team members.</p></section></main>;
+}
